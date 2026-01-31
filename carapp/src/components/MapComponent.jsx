@@ -1,17 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Circle, Popup, useMap } from 'react-leaflet';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { GoogleMap, useJsApiLoader, Marker, Circle, InfoWindow } from '@react-google-maps/api';
 import { useTheme } from '../context/ThemeContext';
 import { useAlerts } from '../context/AlertContext';
 
-// Fix for default marker icons in Leaflet with React
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-    iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
-    iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
-});
+// Google Maps API Key
+const GOOGLE_MAPS_API_KEY = 'AIzaSyDUBMG0xC2MXwQh5SJfBz6BwnD5pMIWYmc';
 
 // Network Status Component
 const NetworkStatus = () => {
@@ -39,7 +32,7 @@ const NetworkStatus = () => {
             left: '50%',
             transform: 'translate(-50%, -50%)',
             zIndex: 2000,
-            backgroundColor: 'rgba(239, 68, 68, 0.9)', // Red warning
+            backgroundColor: 'rgba(239, 68, 68, 0.9)',
             color: 'white',
             padding: '12px 24px',
             borderRadius: '8px',
@@ -49,31 +42,98 @@ const NetworkStatus = () => {
             pointerEvents: 'none'
         }}>
             ⚠️ No Internet Connection<br />
-            <span style={{ fontSize: '0.8em', fontWeight: 'normal' }}>Map tiles cannot load</span>
+            <span style={{ fontSize: '0.8em', fontWeight: 'normal' }}>Map cannot load</span>
         </div>
     );
 };
 
-// Controls Component (Fullscreen)
-const MapControls = ({ containerRef, center }) => {
-    const map = useMap();
+const MapComponent = () => {
+    const { alerts, userLocation } = useAlerts();
+    const [selectedMarker, setSelectedMarker] = useState(null);
+    const [map, setMap] = useState(null);
+    const mapContainerRef = useRef(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
 
-    // Initial Center only once
-    useEffect(() => {
-        if (center) {
-            map.setView([center.lat, center.lng], 15);
-        }
-    }, []); // Empty dependency array = run only on mount
+    // Load Google Maps
+    const { isLoaded, loadError } = useJsApiLoader({
+        id: 'google-map-script',
+        googleMapsApiKey: GOOGLE_MAPS_API_KEY
+    });
 
+    // Default center if no user location
+    const center = userLocation || { lat: 12.9716, lng: 77.5946 };
+
+    // Map container style
+    const containerStyle = {
+        width: '100%',
+        height: '100%',
+        minHeight: '280px',
+        borderRadius: '12px',
+        position: 'relative'
+    };
+
+    // Map options - Enable all standard Google Maps controls
+    const mapOptions = {
+        disableDefaultUI: false,
+        zoomControl: true,
+        mapTypeControl: true,
+        scaleControl: true,
+        streetViewControl: true,
+        rotateControl: true,
+        fullscreenControl: true,
+        gestureHandling: 'greedy',
+        clickableIcons: true,
+        keyboardShortcuts: true,
+        draggable: true,
+        scrollwheel: true,
+        disableDoubleClickZoom: false
+    };
+
+    // Center map on user location when it changes
+    useEffect(() => {
+        if (map && userLocation) {
+            map.panTo(userLocation);
+        }
+    }, [map, userLocation]);
+
+    const onLoad = useCallback((map) => {
+        setMap(map);
+        console.log('Google Maps loaded successfully');
+        console.log('Map instance:', map);
+        console.log('Is draggable:', map.get('draggable'));
+    }, []);
+
+    const onUnmount = useCallback(() => {
+        setMap(null);
+    }, []);
+
+    // Calculate distance between two points
+    const calculateDistance = (lat1, lon1, lat2, lon2) => {
+        const R = 6371;
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+    };
+
+    // Fullscreen toggle
     const toggleFullscreen = () => {
-        if (!containerRef.current) return;
+        if (!mapContainerRef.current) return;
         if (!document.fullscreenElement) {
-            if (containerRef.current.requestFullscreen) containerRef.current.requestFullscreen();
-            else if (containerRef.current.webkitRequestFullscreen) containerRef.current.webkitRequestFullscreen();
+            if (mapContainerRef.current.requestFullscreen) {
+                mapContainerRef.current.requestFullscreen();
+            } else if (mapContainerRef.current.webkitRequestFullscreen) {
+                mapContainerRef.current.webkitRequestFullscreen();
+            }
         } else {
-            if (document.exitFullscreen) document.exitFullscreen();
-            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            if (document.exitFullscreen) {
+                document.exitFullscreen();
+            } else if (document.webkitExitFullscreen) {
+                document.webkitExitFullscreen();
+            }
         }
     };
 
@@ -83,31 +143,149 @@ const MapControls = ({ containerRef, center }) => {
         return () => document.removeEventListener('fullscreenchange', handleChange);
     }, []);
 
+    // Create custom marker icon URL with improved design
+    const createMarkerIcon = (color, size, isPulsing = false) => {
+        const svg = `
+            <svg width="${size}" height="${size * 1.4}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 34">
+                <defs>
+                    <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
+                        <feGaussianBlur in="SourceAlpha" stdDeviation="2"/>
+                        <feOffset dx="0" dy="2" result="offsetblur"/>
+                        <feComponentTransfer>
+                            <feFuncA type="linear" slope="0.3"/>
+                        </feComponentTransfer>
+                        <feMerge>
+                            <feMergeNode/>
+                            <feMergeNode in="SourceGraphic"/>
+                        </feMerge>
+                    </filter>
+                </defs>
+                <!-- Pin body -->
+                <path d="M12 2C7.6 2 4 5.6 4 10c0 6 8 14 8 14s8-8 8-14c0-4.4-3.6-8-8-8z" 
+                    fill="${color}" 
+                    stroke="white" 
+                    stroke-width="2"
+                    filter="url(#shadow)"
+                    ${isPulsing ? 'opacity="0.9"' : ''}
+                />
+                <!-- Inner circle -->
+                <circle cx="12" cy="10" r="4" 
+                    fill="white" 
+                    opacity="0.9"
+                />
+                <!-- Warning icon -->
+                <text x="12" y="13" 
+                    font-size="8" 
+                    font-weight="bold"
+                    text-anchor="middle" 
+                    fill="${color}">!</text>
+            </svg>
+        `;
+        return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+    };
+
+    // Create user location icon (only when Google Maps is loaded)
+    const getUserIcon = () => {
+        if (!isLoaded || !window.google || !window.google.maps) return null;
+        
+        return {
+            url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(`
+                <svg width="24" height="24" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="12" cy="12" r="10" fill="#0ea5e9" stroke="white" stroke-width="2"/>
+                </svg>
+            `),
+            scaledSize: new window.google.maps.Size(24, 24),
+            anchor: new window.google.maps.Point(12, 12)
+        };
+    };
+
+    if (loadError) {
+        return (
+            <div style={{
+                width: '100%',
+                height: '100%',
+                minHeight: '280px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#fee2e2',
+                borderRadius: '12px',
+                padding: '20px',
+                textAlign: 'center'
+            }}>
+                <div>
+                    <p style={{ color: '#dc2626', fontWeight: 'bold', fontSize: '18px' }}>❌ Map Load Error</p>
+                    <p style={{ color: '#991b1b', fontSize: '14px', marginTop: '8px' }}>
+                        Failed to load Google Maps. Please check your API key.
+                    </p>
+                </div>
+            </div>
+        );
+    }
+
+    if (!isLoaded) {
+        return (
+            <div style={{
+                width: '100%',
+                height: '100%',
+                minHeight: '280px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#e5e7eb',
+                borderRadius: '12px'
+            }}>
+                <div style={{ textAlign: 'center' }}>
+                    <div style={{
+                        width: '40px',
+                        height: '40px',
+                        border: '4px solid #0ea5e9',
+                        borderTopColor: 'transparent',
+                        borderRadius: '50%',
+                        animation: 'spin 1s linear infinite',
+                        margin: '0 auto 12px'
+                    }}></div>
+                    <p style={{ color: '#6b7280', fontWeight: '500' }}>Loading Map...</p>
+                </div>
+            </div>
+        );
+    }
+
     return (
-        <div style={{
-            position: 'absolute',
-            top: '10px',
-            right: '10px', // Right side for standard controls
-            zIndex: 1000,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px'
-        }}>
+        <div
+            ref={mapContainerRef}
+            style={{
+                width: '100%',
+                height: '100%',
+                minHeight: '280px',
+                borderRadius: '12px',
+                overflow: 'hidden',
+                backgroundColor: '#e5e7eb',
+                position: 'relative'
+            }}
+        >
+            <NetworkStatus />
+            
             {/* Fullscreen Button */}
             <button
                 onClick={toggleFullscreen}
                 title="Toggle Fullscreen"
                 style={{
+                    position: 'absolute',
+                    top: '10px',
+                    right: '10px',
+                    zIndex: 10,
                     backgroundColor: 'white',
                     border: '2px solid rgba(0,0,0,0.2)',
                     borderRadius: '4px',
-                    width: '34px',
-                    height: '34px',
+                    width: '40px',
+                    height: '40px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     cursor: 'pointer',
-                    boxShadow: '0 1px 5px rgba(0,0,0,0.65)'
+                    boxShadow: '0 1px 5px rgba(0,0,0,0.65)',
+                    pointerEvents: 'auto'
                 }}
             >
                 {isFullscreen ? (
@@ -120,124 +298,135 @@ const MapControls = ({ containerRef, center }) => {
                     </svg>
                 )}
             </button>
-        </div>
-    );
-};
 
-const MapComponent = () => {
-    const { alerts, userLocation } = useAlerts(); // Removed isDark to force consistent high-performance theme
-    const [selectedAlert, setSelectedAlert] = useState(null);
-    const mapContainerRef = useRef(null);
-
-    // Default center if no user location
-    const center = userLocation || { lat: 12.9716, lng: 77.5946 };
-
-    // Standard OpenStreetMap - Best reliability
-    const tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-    const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-
-    const calculateDistance = (lat1, lon1, lat2, lon2) => {
-        const R = 6371;
-        const dLat = (lat2 - lat1) * Math.PI / 180;
-        const dLon = (lon2 - lon1) * Math.PI / 180;
-        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-            Math.sin(dLon / 2) * Math.sin(dLon / 2);
-        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return R * c;
-    };
-
-    // Custom Icons
-    const userLocationIcon = L.divIcon({
-        className: 'user-location-marker',
-        html: `<div style="width: 24px; height: 24px; background: #0ea5e9; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 10px rgba(14, 165, 233, 0.5);"></div>`,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
-    });
-
-    const createAccidentIcon = (isCritical) => L.divIcon({
-        className: 'accident-marker',
-        html: `<div style="width: ${isCritical ? '28px' : '20px'}; height: ${isCritical ? '28px' : '20px'}; background: ${isCritical ? '#ef4444' : '#f97316'}; border: 2px solid white; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-size: 12px; font-weight: bold; box-shadow: 0 0 15px ${isCritical ? 'rgba(239, 68, 68, 0.6)' : 'rgba(249, 115, 22, 0.6)'};">⚠️</div>`,
-        iconSize: [isCritical ? 28 : 20, isCritical ? 28 : 20],
-        iconAnchor: [isCritical ? 14 : 10, isCritical ? 14 : 10],
-    });
-
-    return (
-        <div
-            ref={mapContainerRef}
-            style={{
-                width: '100%',
-                height: '100%',
-                minHeight: '280px',
-                borderRadius: '12px',
-                overflow: 'hidden',
-                backgroundColor: '#e5e7eb',
-                position: 'relative',
-                zIndex: 1
-            }}
-        >
-            <NetworkStatus />
-            <MapContainer
-                center={[center.lat, center.lng]}
+            <GoogleMap
+                mapContainerStyle={containerStyle}
+                center={center}
                 zoom={14}
-                style={{ width: '100%', height: '100%', background: 'transparent' }}
-                zoomControl={false} // Custom controls
-                scrollWheelZoom={true}
-                doubleClickZoom={true}
+                onUnmount={onUnmount}
+                options={mapOptions}
+                clickableIcons={true}
             >
-                {/* Custom Controls inside MapContainer to access 'map' context */}
-                <MapControls containerRef={mapContainerRef} center={userLocation} />
-
-                <TileLayer
-                    url={tileUrl}
-                    attribution={attribution}
-                    // CRITICAL PERFORMANCE SETTINGS:
-                    maxNativeZoom={19}
-                    maxZoom={28}
-                    keepBuffer={30}         // Aggressively load tiles around view
-                    updateWhenIdle={false}  // Load tiles *during* pan, do not wait for idle
-                    updateWhenZooming={false} // Scale existing tiles during zoom animation
-                    eventHandlers={{
-                        tileerror: (e) => {
-                            console.warn("Tile load failed:", e);
-                        }
-                    }}
-                />
-
-                {/* Markers */}
-                {userLocation && (
+                {/* User Location Marker */}
+                {userLocation && isLoaded && window.google && window.google.maps && (
                     <>
-                        <Marker position={[userLocation.lat, userLocation.lng]} icon={userLocationIcon}>
-                            <Popup>Your Location</Popup>
-                        </Marker>
-                        <Circle center={[userLocation.lat, userLocation.lng]} radius={30} pathOptions={{ fillColor: '#0ea5e9', fillOpacity: 0.1, color: '#0ea5e9', opacity: 0.3, weight: 1 }} />
+                        <Marker
+                            position={userLocation}
+                            icon={getUserIcon()}
+                            title="Your Location"
+                            onClick={() => setSelectedMarker({ type: 'user', data: userLocation })}
+                        />
+                        <Circle
+                            center={userLocation}
+                            radius={30}
+                            options={{
+                                fillColor: '#0ea5e9',
+                                fillOpacity: 0.1,
+                                strokeColor: '#0ea5e9',
+                                strokeOpacity: 0.3,
+                                strokeWeight: 1
+                            }}
+                        />
                     </>
                 )}
 
+                {/* Accident Markers - Including ThingSpeak */}
                 {alerts.map((alert, idx) => {
-                    const lat = alert.location?.coordinates?.[1] || alert.latitude;
-                    const lng = alert.location?.coordinates?.[0] || alert.longitude;
-                    if (!lat || !lng) return null;
-                    const isCritical = alert.impactLevel === 'Critical' || alert.impactLevel === 'High';
-                    return (
-                        <React.Fragment key={alert._id || idx}>
-                            <Marker position={[lat, lng]} icon={createAccidentIcon(isCritical)}>
-                                <Popup>
-                                    <div className="p-1 min-w-[150px]">
-                                        <h4 className="font-bold text-red-600 text-sm mb-1">⚠️ {alert.impactLevel} Accident</h4>
-                                        <div className="space-y-1 text-xs">
-                                            {alert.fogDensity && <p><strong>Fog:</strong> {alert.fogDensity}</p>}
-                                            {userLocation && <p><strong>Distance:</strong> {calculateDistance(userLocation.lat, userLocation.lng, lat, lng).toFixed(2)} km</p>}
-                                            {alert.message && <p className="text-gray-600 italic mt-1">{alert.message}</p>}
-                                        </div>
-                                    </div>
-                                </Popup>
-                            </Marker>
-                            <Circle center={[lat, lng]} radius={1000} pathOptions={{ fillColor: isCritical ? '#ef4444' : '#f97316', fillOpacity: 0.1, color: isCritical ? '#ef4444' : '#f97316', opacity: 0.5, weight: 2, dashArray: '10, 5' }} />
-                        </React.Fragment>
+                        const lat = alert.location?.coordinates?.[1] || alert.latitude;
+                        const lng = alert.location?.coordinates?.[0] || alert.longitude;
+                        if (!lat || !lng) return null;
+                        
+                        const isCritical = alert.impactLevel === 'Critical' || alert.impactLevel === 'High';
+                        const isThingSpeak = alert.source === 'thingspeak';
+                        // IoT device accidents are red, others are orange/red based on severity
+                        const markerColor = isThingSpeak ? '#dc2626' : (isCritical ? '#ef4444' : '#f97316');
+                        const markerSize = isThingSpeak ? 40 : (isCritical ? 35 : 28);
+                        
+                        const position = { lat, lng };
+
+                        return (
+                            <React.Fragment key={alert._id || idx}>
+                                {isLoaded && window.google && (
+                                    <Marker
+                                        position={position}
+                                        icon={{
+                                            url: createMarkerIcon(markerColor, markerSize, isThingSpeak),
+                                            scaledSize: new window.google.maps.Size(markerSize, markerSize * 1.4),
+                                            anchor: new window.google.maps.Point(markerSize / 2, markerSize * 1.4)
+                                        }}
+                                        onClick={() => setSelectedMarker({ type: 'accident', data: alert, position })}
+                                        animation={isThingSpeak ? window.google.maps.Animation.BOUNCE : null}
+                                        zIndex={isThingSpeak ? 1000 : 100}
+                                    />
+                                )}
+                            </React.Fragment>
                     );
                 })}
-            </MapContainer>
+
+                {/* InfoWindow for selected marker */}
+                {selectedMarker && (
+                    <InfoWindow
+                        position={selectedMarker.type === 'user' ? selectedMarker.data : selectedMarker.position}
+                        onCloseClick={() => setSelectedMarker(null)}
+                    >
+                        <div style={{ padding: '4px', minWidth: '150px' }}>
+                            {selectedMarker.type === 'user' ? (
+                                <div>
+                                    <h4 style={{ fontWeight: 'bold', color: '#0ea5e9', fontSize: '14px', marginBottom: '4px' }}>
+                                        📍 Your Location
+                                    </h4>
+                                    <p style={{ fontSize: '12px', color: '#6b7280' }}>
+                                        Lat: {selectedMarker.data.lat.toFixed(6)}<br />
+                                        Lng: {selectedMarker.data.lng.toFixed(6)}
+                                    </p>
+                                </div>
+                            ) : (
+                                <div>
+                                    <h4 style={{ fontWeight: 'bold', color: '#dc2626', fontSize: '14px', marginBottom: '4px' }}>
+                                        ⚠️ {selectedMarker.data.impactLevel} Accident
+                                        {selectedMarker.data.source === 'thingspeak' && (
+                                            <span style={{
+                                                marginLeft: '4px',
+                                                fontSize: '10px',
+                                                backgroundColor: '#dc2626',
+                                                color: 'white',
+                                                padding: '2px 4px',
+                                                borderRadius: '3px'
+                                            }}>GPS</span>
+                                        )}
+                                    </h4>
+                                    <div style={{ fontSize: '12px', lineHeight: '1.5' }}>
+                                        {selectedMarker.data.fogDensity && (
+                                            <p><strong>Fog:</strong> {selectedMarker.data.fogDensity}</p>
+                                        )}
+                                        {userLocation && (
+                                            <p>
+                                                <strong>Distance:</strong>{' '}
+                                                {calculateDistance(
+                                                    userLocation.lat,
+                                                    userLocation.lng,
+                                                    selectedMarker.position.lat,
+                                                    selectedMarker.position.lng
+                                                ).toFixed(2)} km
+                                            </p>
+                                        )}
+                                        {selectedMarker.data.message && (
+                                            <p style={{ color: '#6b7280', fontStyle: 'italic', marginTop: '4px' }}>
+                                                {selectedMarker.data.message}
+                                            </p>
+                                        )}
+                                        {selectedMarker.data.source === 'thingspeak' && (
+                                            <p style={{ color: '#9ca3af', fontSize: '10px', marginTop: '4px' }}>
+                                                Source: ThingSpeak GPS Tracking
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </InfoWindow>
+                )}
+            </GoogleMap>
         </div>
     );
 };

@@ -111,7 +111,7 @@ const AlertCard = ({ alert, userLocation }) => {
             </div>
 
             {/* Info Row */}
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4 mb-5">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                 {alert.fogDensity && (
                     <div className="flex items-center gap-2 bg-white/70 dark:bg-black/40 border border-blue-200 dark:border-blue-900/40 px-3 py-1.5 rounded-full shadow-sm">
                         <FogIcon className="w-4 h-4 sm:w-5 sm:h-5 text-sky-500" />
@@ -125,18 +125,6 @@ const AlertCard = ({ alert, userLocation }) => {
                     </div>
                 )}
             </div>
-
-            {/* Action */}
-            <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-3 sm:gap-4 text-sm sm:text-lg font-black bg-sky-500 text-white hover:bg-sky-600 font-display px-6 py-3 rounded-xl shadow-lg transition-all transform hover:scale-[1.02]"
-            >
-                <MapPinIcon className="w-5 h-5 sm:w-6 sm:h-6" />
-                <span>OPEN IN GOOGLE MAPS</span>
-                <ArrowRightIcon className="w-5 h-5 sm:w-6 sm:h-6" />
-            </a>
         </div>
     );
 };

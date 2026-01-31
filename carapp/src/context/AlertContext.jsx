@@ -1,6 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import io from 'socket.io-client';
 import { generateFogData } from '../services/fogService';
+import { 
+    subscribeToAccidentUpdates, 
+    convertToAccidentAlert,
+    fetchRecentAccidentLocations 
+} from '../services/thingSpeakService';
 
 const AlertContext = createContext();
 
@@ -24,13 +29,43 @@ export const AlertProvider = ({ children }) => {
     const [socket, setSocket] = useState(null);
     const [userLocation, setUserLocation] = useState(null);
     const [notifications, setNotifications] = useState([]);
-    const [processedAlertIds, setProcessedAlertIds] = useState(new Set());
+    const processedAlertIdsRef = React.useRef(new Set());
+    const audioContextRef = React.useRef(null);
+    const userInteractedRef = React.useRef(false);
+
+    // Track user interaction for audio
+    useEffect(() => {
+        const handleInteraction = () => {
+            userInteractedRef.current = true;
+            document.removeEventListener('click', handleInteraction);
+            document.removeEventListener('keydown', handleInteraction);
+        };
+        document.addEventListener('click', handleInteraction);
+        document.addEventListener('keydown', handleInteraction);
+        return () => {
+            document.removeEventListener('click', handleInteraction);
+            document.removeEventListener('keydown', handleInteraction);
+        };
+    }, []);
 
     // Play sound effect
     const playSound = useCallback((type) => {
+        // Only play sound after user interaction
+        if (!userInteractedRef.current) return;
+        
         try {
-            // Create audio context for beep sounds
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            // Reuse or create audio context
+            if (!audioContextRef.current) {
+                audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            
+            const audioContext = audioContextRef.current;
+            
+            // Resume context if suspended
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+            
             const oscillator = audioContext.createOscillator();
             const gainNode = audioContext.createGain();
 
@@ -63,7 +98,7 @@ export const AlertProvider = ({ children }) => {
             oscillator.start(audioContext.currentTime);
             oscillator.stop(audioContext.currentTime + 0.5);
         } catch (e) {
-            console.log('Audio play failed:', e);
+            // Silently fail - don't log to avoid console spam
         }
     }, []);
 
@@ -94,9 +129,9 @@ export const AlertProvider = ({ children }) => {
         const alertId = alert._id || `${alert.latitude}-${alert.longitude}-${alert.timestamp}`;
 
         // Prevent duplicate processing
-        if (processedAlertIds.has(alertId)) return;
+        if (processedAlertIdsRef.current.has(alertId)) return;
 
-        setProcessedAlertIds(prev => new Set([...prev, alertId]));
+        processedAlertIdsRef.current.add(alertId);
         setAlerts(prev => {
             // Prevent duplicate alerts
             const exists = prev.some(a => a._id === alert._id);
@@ -165,15 +200,35 @@ export const AlertProvider = ({ children }) => {
                 }
             }
         }
-    }, [socket, userLocation, processedAlertIds, playSound, addNotification]);
+    }, []);
 
     // Initialize Socket and Location
     useEffect(() => {
-        const newSocket = io('http://localhost:5000');
+        let connectionAttempts = 0;
+        const newSocket = io('http://localhost:5000', {
+            reconnection: true,
+            reconnectionDelay: 1000,
+            reconnectionDelayMax: 5000,
+            reconnectionAttempts: 5,
+            transports: ['polling', 'websocket']
+        });
         setSocket(newSocket);
 
         newSocket.on('connect', () => {
-            console.log('Connected to socket server');
+            console.log('✅ Connected to socket server');
+            connectionAttempts = 0;
+        });
+
+        newSocket.on('connect_error', (error) => {
+            connectionAttempts++;
+            // Only log after multiple attempts to avoid spam during initial connection
+            if (connectionAttempts > 2) {
+                console.warn('⚠️ Socket connection issue (attempt ' + connectionAttempts + ')');
+            }
+        });
+
+        newSocket.on('disconnect', (reason) => {
+            console.log('🔌 Socket disconnected:', reason);
         });
 
         newSocket.on('new-alert', handleNewAlert);
@@ -202,7 +257,7 @@ export const AlertProvider = ({ children }) => {
             newSocket.close();
             if (watchId) navigator.geolocation.clearWatch(watchId);
         };
-    }, [handleNewAlert]);
+    }, []);
 
     // Fog Generator (Randomized Timing)
     useEffect(() => {
@@ -275,9 +330,43 @@ export const AlertProvider = ({ children }) => {
         return () => clearInterval(interval);
     }, [userLocation, handleNewAlert]);
 
+    // ThingSpeak Integration - Enabled with Field 3 (Acc) logic
+    useEffect(() => {
+        console.log('🔗 Initializing ThingSpeak integration...');
+        
+        // Fetch recent accident locations on mount (where Acc = 1)
+        const loadInitialData = async () => {
+            try {
+                const recentLocations = await fetchRecentAccidentLocations(50);
+                if (recentLocations.length > 0) {
+                    console.log(`📍 Found ${recentLocations.length} recent accidents from ThingSpeak (Acc=1)`);
+                    recentLocations.forEach(location => {
+                        const alert = convertToAccidentAlert(location);
+                        handleNewAlert(alert);
+                    });
+                }
+            } catch (error) {
+                console.error('❌ Failed to load initial ThingSpeak data:', error);
+            }
+        };
+
+        loadInitialData();
+
+        // Subscribe to real-time updates (checking for Acc = 1)
+        const unsubscribe = subscribeToAccidentUpdates((location) => {
+            console.log('🚨 IoT Accident:', `Lat: ${location.latitude}, Lng: ${location.longitude}`);
+            const alert = convertToAccidentAlert(location);
+            handleNewAlert(alert);
+        }, 10000); // Poll every 10 seconds
+
+        return () => {
+            unsubscribe();
+        };
+    }, [handleNewAlert]);
+
     const clearAlerts = () => {
         setAlerts([]);
-        setProcessedAlertIds(new Set());
+        processedAlertIdsRef.current.clear();
     };
 
     const clearFogAlert = useCallback((newFogData = null) => {

@@ -331,6 +331,68 @@
     .dark .bg-animated {
         background: #000000;
     }
+
+    /* Pulse animation for ThingSpeak markers */
+    @keyframes pulse {
+        0%, 100% {
+            opacity: 1;
+            transform: scale(1);
+        }
+        50% {
+            opacity: 0.7;
+            transform: scale(1.1);
+        }
+    }
+
+    /* Spinner animation for loading state */
+    @keyframes spin {
+        0% {
+            transform: rotate(0deg);
+        }
+        100% {
+            transform: rotate(360deg);
+        }
+    }
 }
 
-@layer utilities {}
+@layer utilities {
+    /* Mobile-first responsive utilities */
+    .touch-manipulation {
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Smooth transitions for mobile */
+    .transition-transform {
+        transition: transform 0.15s ease-in-out;
+    }
+
+    /* Better mobile text rendering */
+    @media (max-width: 640px) {
+        body {
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        h1 {
+            font-size: 1.75rem;
+        }
+
+        h2 {
+            font-size: 1.25rem;
+        }
+
+        button, a {
+            min-height: 44px;
+            min-width: 44px;
+        }
+    }
+
+    /* Extra small devices optimization */
+    @media (max-width: 475px) {
+        .glass-panel-premium {
+            padding: 0.75rem;
+            border-radius: 0.75rem;
+        }
+    }
+}
