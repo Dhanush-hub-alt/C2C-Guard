@@ -1,0 +1,26 @@
+{
+  "name": "C2C Guard",
+  "short_name": "C2C Guard",
+  "description": "Car-to-Car Accident Alert System - Real-time accident notifications with chain broadcasting",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c0c1e",
+  "theme_color": "#8b5cf6",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/favicon-light.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon-light.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["auto", "transportation", "safety"],
+  "scope": "/"
+}
