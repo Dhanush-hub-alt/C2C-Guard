@@ -4,7 +4,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAlerts } from '../context/AlertContext';
 
 // Google Maps API Key
-const GOOGLE_MAPS_API_KEY = 'AIzaSyDUBMG0xC2MXwQh5SJfBz6BwnD5pMIWYmc';
+const GOOGLE_MAPS_API_KEY = 'AIzaSyDVhhoomD9f4Ze2150cLRM4sGUEtaTnQTQ';
 
 // Network Status Component
 const NetworkStatus = () => {
